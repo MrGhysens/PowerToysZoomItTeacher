@@ -861,6 +861,21 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public bool HasTeacherModeFolder => !string.IsNullOrEmpty(TeacherModeFolder);
 
+        public bool TeacherModeCopyToClipboard
+        {
+            get => _zoomItSettings.Properties.TeacherModeCopyToClipboard?.Value ?? false;
+            set
+            {
+                _zoomItSettings.Properties.TeacherModeCopyToClipboard ??= new BoolProperty(false);
+                if (_zoomItSettings.Properties.TeacherModeCopyToClipboard.Value != value)
+                {
+                    _zoomItSettings.Properties.TeacherModeCopyToClipboard.Value = value;
+                    OnPropertyChanged(nameof(TeacherModeCopyToClipboard));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
         public string TeacherModeFolderDescription => HasTeacherModeFolder
             ? TeacherModeFolder
             : ResourceLoaderInstance.ResourceLoader.GetString("ZoomIt_TeacherModeFolder_EmptyDescription");

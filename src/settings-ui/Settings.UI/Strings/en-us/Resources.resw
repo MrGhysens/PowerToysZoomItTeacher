@@ -5615,6 +5615,12 @@ The break timer font matches the text font.</value>
   <data name="ZoomIt_TeacherModeFolder_EmptyDescription" xml:space="preserve">
     <value>Default: Pictures\ZoomIt</value>
   </data>
+  <data name="ZoomIt_TeacherModeCopyToClipboard.Header" xml:space="preserve">
+    <value>Also copy to clipboard</value>
+  </data>
+  <data name="ZoomIt_TeacherModeCopyToClipboard.Description" xml:space="preserve">
+    <value>Place each automatically saved annotation on the clipboard as well, like Ctrl+C</value>
+  </data>
   <data name="ZoomIt_TeacherModeFolder_BrowseButton.Content" xml:space="preserve">
     <value>Browse</value>
   </data>

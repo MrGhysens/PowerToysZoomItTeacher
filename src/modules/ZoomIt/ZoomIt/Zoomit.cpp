@@ -251,6 +251,16 @@ std::wstring	g_ScreenshotSaveLocation;
 
 // Teacher mode helpers (defined further below).
 std::wstring GetTeacherModeFolder();
+
+// Enables the Teacher mode folder and clipboard options only when Teacher
+// mode itself is checked on the Draw options page.
+void EnableTeacherModeControls( HWND hDrawPage )
+{
+    const BOOL enabled = IsDlgButtonChecked( hDrawPage, IDC_TEACHER_MODE ) == BST_CHECKED;
+    EnableWindow( GetDlgItem( hDrawPage, IDC_TEACHER_MODE_FOLDER ), enabled );
+    EnableWindow( GetDlgItem( hDrawPage, IDC_TEACHER_MODE_BROWSE ), enabled );
+    EnableWindow( GetDlgItem( hDrawPage, IDC_TEACHER_MODE_CLIPBOARD ), enabled );
+}
 winrt::IDirect3DDevice	g_RecordDevice{ nullptr };
 std::shared_ptr<VideoRecordingSession> g_RecordingSession = nullptr;
 std::shared_ptr<GifRecordingSession> g_GifRecordingSession = nullptr;
@@ -3451,6 +3461,9 @@ INT_PTR CALLBACK OptionsTabProc( HWND hDlg, UINT message,
             pEvents->Release();
             break;
         }
+        case IDC_TEACHER_MODE:
+            EnableTeacherModeControls( hDlg );
+            break;
         case IDC_TEACHER_MODE_BROWSE:
         {
             // Pick the folder Teacher mode saves annotations to.
@@ -5243,6 +5256,9 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
             g_TeacherMode ? BST_CHECKED : BST_UNCHECKED );
         SendMessage( GetDlgItem( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_FOLDER ), EM_LIMITTEXT, MAX_PATH - 1, 0 );
         SetDlgItemText( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_FOLDER, GetTeacherModeFolder().c_str() );
+        CheckDlgButton( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_CLIPBOARD,
+            g_TeacherModeCopyToClipboard ? BST_CHECKED : BST_UNCHECKED );
+        EnableTeacherModeControls( g_OptionsTabs[DRAW_PAGE].hPage );
         if( g_BreakToggleKey )	SendMessage( GetDlgItem( g_OptionsTabs[BREAK_PAGE].hPage, IDC_BREAK_HOTKEY), HKM_SETHOTKEY, g_BreakToggleKey, 0 );
         if( g_DemoTypeToggleKey ) SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_HOTKEY ), HKM_SETHOTKEY, g_DemoTypeToggleKey, 0 );
         if( g_RecordToggleKey )	SendMessage( GetDlgItem( g_OptionsTabs[RECORD_PAGE].hPage, IDC_RECORD_HOTKEY), HKM_SETHOTKEY, g_RecordToggleKey, 0 );
@@ -5743,6 +5759,8 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
                 IsDlgButtonChecked( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE ) == BST_CHECKED;
             GetDlgItemText( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_FOLDER,
                 g_TeacherModeFolder, _countof( g_TeacherModeFolder ) );
+            g_TeacherModeCopyToClipboard =
+                IsDlgButtonChecked( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_CLIPBOARD ) == BST_CHECKED;
 
             g_SliderZoomLevel = static_cast<int>(SendMessage( GetDlgItem(g_OptionsTabs[ZOOM_PAGE].hPage, IDC_ZOOM_SLIDER), TBM_GETPOS, 0, 0 ));
             g_DemoTypeSpeedSlider = static_cast<int>(SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_SPEED_SLIDER ), TBM_GETPOS, 0, 0 ));
@@ -7328,6 +7346,25 @@ bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdc
 //----------------------------------------------------------------------------
 bool TeacherModeWriteImage( HWND hWnd, HBITMAP hBitmap )
 {
+    // Optionally also put the image on the clipboard, exactly like Ctrl+C
+    // (CF_BITMAP). The clipboard takes ownership of the handle on success, so
+    // hand it a dedicated copy.
+    if( g_TeacherModeCopyToClipboard )
+    {
+        HBITMAP hbmClipboard = static_cast<HBITMAP>( CopyImage( hBitmap, IMAGE_BITMAP, 0, 0, 0 ) );
+        bool ownershipTransferred = false;
+        if( hbmClipboard && OpenClipboard( hWnd ) )
+        {
+            EmptyClipboard();
+            ownershipTransferred = SetClipboardData( CF_BITMAP, hbmClipboard ) != nullptr;
+            CloseClipboard();
+        }
+        if( hbmClipboard && !ownershipTransferred )
+        {
+            DeleteObject( hbmClipboard );
+        }
+    }
+
     // Make sure the folder exists.
     const std::wstring folder = GetTeacherModeFolder();
     std::error_code ec;

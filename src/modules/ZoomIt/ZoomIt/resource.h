@@ -150,6 +150,7 @@
 #define IDC_TEACHER_MODE                1141
 #define IDC_TEACHER_MODE_FOLDER         1142
 #define IDC_TEACHER_MODE_BROWSE         1143
+#define IDC_TEACHER_MODE_CLIPBOARD      1144
 #define IDC_SAVE                        40002
 #define IDC_COPY                        40004
 #define IDC_RECORD                      40006
@@ -166,7 +167,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        123
 #define _APS_NEXT_COMMAND_VALUE         40016
-#define _APS_NEXT_CONTROL_VALUE         1144
+#define _APS_NEXT_CONTROL_VALUE         1145
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

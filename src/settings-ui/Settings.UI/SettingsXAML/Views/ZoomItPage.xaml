@@ -130,6 +130,12 @@
                                         IsEnabled="{x:Bind ViewModel.HasTeacherModeFolder, Mode=OneWay}" />
                                 </StackPanel>
                             </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard
+                                Name="ZoomItTeacherModeCopyToClipboard"
+                                x:Uid="ZoomIt_TeacherModeCopyToClipboard"
+                                IsEnabled="{x:Bind ViewModel.TeacherMode, Mode=OneWay}">
+                                <ToggleSwitch x:Uid="ToggleSwitch" IsOn="{x:Bind ViewModel.TeacherModeCopyToClipboard, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
                         </tkcontrols:SettingsExpander.Items>
                     </tkcontrols:SettingsExpander>
                 </controls:SettingsGroup>

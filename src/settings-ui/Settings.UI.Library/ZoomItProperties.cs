@@ -118,6 +118,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public StringProperty TeacherModeFolder { get; set; } = new StringProperty(string.Empty);
 
+        public BoolProperty TeacherModeCopyToClipboard { get; set; } = new BoolProperty(false);
+
         public IntProperty ZoominSliderLevel { get; set; }
 
         public IntProperty RecordScaling { get; set; }

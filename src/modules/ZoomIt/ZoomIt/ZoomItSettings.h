@@ -81,6 +81,8 @@ BOOLEAN g_SnipCopyToClipboard = FALSE; // When TRUE, saving a snip also copies i
 // default: <Pictures>\ZoomIt.
 BOOLEAN g_TeacherMode = FALSE;
 TCHAR   g_TeacherModeFolder[MAX_PATH] = {0};
+// Teacher mode: also place each auto-saved annotation on the clipboard (like Ctrl+C).
+BOOLEAN g_TeacherModeCopyToClipboard = FALSE;
 // Snip dictation is disabled until explicitly enabled because it opens the microphone.
 BOOLEAN g_SnipDictateEnabled = FALSE;
 BOOLEAN g_SnipDictateOnSnip = FALSE;
@@ -158,6 +160,7 @@ REG_SETTING RegSettings[] = {
     { L"SnipCopyToClipboard", SETTING_TYPE_BOOLEAN, 0, &g_SnipCopyToClipboard, static_cast<DOUBLE>(g_SnipCopyToClipboard) },
     { L"TeacherMode", SETTING_TYPE_BOOLEAN, 0, &g_TeacherMode, static_cast<DOUBLE>(g_TeacherMode) },
     { L"TeacherModeFolder", SETTING_TYPE_STRING, sizeof(g_TeacherModeFolder), g_TeacherModeFolder, static_cast<DOUBLE>(0) },
+    { L"TeacherModeCopyToClipboard", SETTING_TYPE_BOOLEAN, 0, &g_TeacherModeCopyToClipboard, static_cast<DOUBLE>(g_TeacherModeCopyToClipboard) },
     { L"SnipDictateEnabled", SETTING_TYPE_BOOLEAN, 0, &g_SnipDictateEnabled, static_cast<DOUBLE>(g_SnipDictateEnabled) },
     { L"SnipDictateOnSnip", SETTING_TYPE_BOOLEAN, 0, &g_SnipDictateOnSnip, static_cast<DOUBLE>(g_SnipDictateOnSnip) },
     { L"SnipDictateGrace", SETTING_TYPE_DWORD, 0, &g_SnipDictateGrace, static_cast<DOUBLE>(g_SnipDictateGrace) },
