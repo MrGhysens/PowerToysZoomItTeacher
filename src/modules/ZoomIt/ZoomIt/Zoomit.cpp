@@ -7238,6 +7238,34 @@ bool TeacherModeWriteImage( HWND hWnd, HBITMAP hBitmap );
 
 //----------------------------------------------------------------------------
 //
+// TeacherModeHash
+//
+// FNV-1a hash used to detect that an annotation was already saved unchanged
+// (e.g. with Ctrl+S in Teacher mode), so it is not saved twice.
+//
+//----------------------------------------------------------------------------
+uint64_t TeacherModeHash( const void* data, size_t size, uint64_t hash = 14695981039346656037ULL )
+{
+    // Hash 32-bit words (pixels) for speed, then any remaining bytes.
+    const unsigned char* bytes = static_cast<const unsigned char*>( data );
+    const size_t words = size / sizeof( uint32_t );
+    for( size_t i = 0; i < words; i++ )
+    {
+        uint32_t word;
+        memcpy( &word, bytes + i * sizeof( uint32_t ), sizeof( word ) );
+        hash ^= word;
+        hash *= 1099511628211ULL;
+    }
+    for( size_t i = words * sizeof( uint32_t ); i < size; i++ )
+    {
+        hash ^= bytes[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+//----------------------------------------------------------------------------
+//
 // TeacherModeAutoSave
 //
 // Called when a static zoom / drawing session ends while Teacher mode is on.
@@ -7254,7 +7282,8 @@ bool TeacherModeWriteImage( HWND hWnd, HBITMAP hBitmap );
 bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdcScreenSaveCompat,
                           HDC hdcScreenCursorCompat, const POINT* cursorPt,
                           int bitmapWidth, int bitmapHeight,
-                          float zoomLevel, POINT cursorPos, int width, int height )
+                          float zoomLevel, POINT cursorPos, int width, int height,
+                          uint64_t& lastSavedHash )
 {
     if( bitmapWidth <= 0 || bitmapHeight <= 0 || width <= 0 || height <= 0 || zoomLevel <= 0 )
     {
@@ -7312,6 +7341,16 @@ bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdc
     const int saveWidth = static_cast<int>( width / zoomLevel );
     const int saveHeight = static_cast<int>( height / zoomLevel );
 
+    // Skip when exactly this picture was already saved in this session.
+    const int view[] = { viewportX, viewportY, saveWidth, saveHeight };
+    const uint64_t hash = TeacherModeHash( view, sizeof( view ), TeacherModeHash( annotatedBits, byteCount ) );
+    if( hash == lastSavedHash )
+    {
+        OutputDebug( L"[TeacherMode] Unchanged since last save, nothing saved\n" );
+        SelectObject( hdcAnnotated.get(), oldAnnotated );
+        return false;
+    }
+
     // Recreate the zoomed-in view at screen resolution ("Zoomed PNG").
 #if SCALE_HALFTONE
     const int bltMode = HALFTONE;
@@ -7333,7 +7372,12 @@ bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdc
     SelectObject( hdcZoomed.get(), oldZoomed );
     SelectObject( hdcAnnotated.get(), oldAnnotated );
 
-    return TeacherModeWriteImage( hWnd, hbmZoomed.get() );
+    if( !TeacherModeWriteImage( hWnd, hbmZoomed.get() ) )
+    {
+        return false;
+    }
+    lastSavedHash = hash;
+    return true;
 }
 
 //----------------------------------------------------------------------------
@@ -7415,7 +7459,8 @@ bool TeacherModeWriteImage( HWND hWnd, HBITMAP hBitmap )
 //
 //----------------------------------------------------------------------------
 bool TeacherModeAutoSaveLiveDraw( HWND hWnd, HDC hdcScreenCompat, HDC hdcScreenCursorCompat,
-                                  const POINT* cursorPt, const RECT& monitorRect, int width, int height )
+                                  const POINT* cursorPt, const RECT& monitorRect, int width, int height,
+                                  uint64_t& lastSavedHash )
 {
     if( width <= 0 || height <= 0 )
     {
@@ -7428,6 +7473,7 @@ bool TeacherModeAutoSaveLiveDraw( HWND hWnd, HDC hdcScreenCompat, HDC hdcScreenC
     }
 
     // Is anything drawn? Black is the transparent color key of the canvas.
+    uint64_t hash = 0;
     {
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize = sizeof( bmi.bmiHeader );
@@ -7462,6 +7508,15 @@ bool TeacherModeAutoSaveLiveDraw( HWND hWnd, HDC hdcScreenCompat, HDC hdcScreenC
         if( !drawn )
         {
             OutputDebug( L"[TeacherMode] LiveDraw canvas empty, nothing saved\n" );
+            return false;
+        }
+
+        // Skip when exactly this drawing was already saved in this session.
+        // (The live screen underneath may have changed, but the annotation has not.)
+        hash = TeacherModeHash( canvasBits, pixelCount * sizeof( DWORD ) );
+        if( hash == lastSavedHash )
+        {
+            OutputDebug( L"[TeacherMode] LiveDraw unchanged since last save, nothing saved\n" );
             return false;
         }
     }
@@ -7502,7 +7557,12 @@ bool TeacherModeAutoSaveLiveDraw( HWND hWnd, HDC hdcScreenCompat, HDC hdcScreenC
     }
     ReleaseDC( NULL, hdcDesktop );
 
-    return result && TeacherModeWriteImage( hWnd, hbmCapture.get() );
+    if( !result || !TeacherModeWriteImage( hWnd, hbmCapture.get() ) )
+    {
+        return false;
+    }
+    lastSavedHash = hash;
+    return true;
 }
 
 //----------------------------------------------------------------------------
@@ -8105,6 +8165,9 @@ LRESULT APIENTRY MainWndProc(
     // Teacher mode: TRUE once the current zoom/draw session has been handled
     // (saved or found empty), so it is saved at most once.
     static BOOLEAN	teacherModeHandled = FALSE;
+    // Teacher mode: hash of the last picture saved in this session (Ctrl+S or
+    // on exit), to avoid saving the same picture twice.
+    static uint64_t	teacherModeLastHash = 0;
     static DWORD	g_DrawingShape = 0;
     static DWORD    prevPenWidth = g_PenWidth;
     static POINT	g_RectangleAnchor;
@@ -8953,6 +9016,37 @@ LRESULT APIENTRY MainWndProc(
         }
 
         case SAVE_IMAGE_HOTKEY:
+            if( g_TeacherMode && g_Zoomed && !g_bSaveInProgress )
+            {
+                // Teacher mode: Ctrl+S saves straight to the Teacher mode folder,
+                // without the Save dialog, so intermediate steps can be kept
+                // during a lesson. The session continues.
+                SendMessage( hWnd, WM_USER_TYPING_OFF, 1, 0 );
+                const bool cursorPainted = g_Drawing && !g_Tracing;
+                g_bSaveInProgress = true;
+                if( GetWindowLong( hWnd, GWL_EXSTYLE ) & WS_EX_LAYERED )
+                {
+                    TeacherModeAutoSaveLiveDraw( hWnd, hdcScreenCompat, hdcScreenCursorCompat,
+                                                 cursorPainted ? &prevPt : nullptr,
+                                                 monInfo.rcMonitor, width, height, teacherModeLastHash );
+                    if( cursorPainted )
+                    {
+                        // The cursor was erased for the picture; draw it again.
+                        SaveCursorArea( hdcScreenCursorCompat, hdcScreenCompat, prevPt );
+                        DrawCursor( hdcScreenCompat, prevPt, zoomLevel, width, height );
+                        InvalidateRect( hWnd, NULL, FALSE );
+                    }
+                }
+                else
+                {
+                    TeacherModeAutoSave( hWnd, hdcScreen, hdcScreenCompat, hdcScreenSaveCompat,
+                                         hdcScreenCursorCompat, cursorPainted ? &prevPt : nullptr,
+                                         bmp.bmWidth, bmp.bmHeight,
+                                         zoomLevel, cursorPos, width, height, teacherModeLastHash );
+                }
+                g_bSaveInProgress = false;
+                break;
+            }
             SendMessage(hWnd, WM_COMMAND, IDC_SAVE, 0);
             break;
 
@@ -9493,6 +9587,7 @@ LRESULT APIENTRY MainWndProc(
 
                     g_Zoomed = TRUE;
                     teacherModeHandled = FALSE;
+                    teacherModeLastHash = 0;
                     g_DrawingShape = FALSE;
                     OutputDebug( L"Zoom on\n");
 
@@ -9718,14 +9813,14 @@ LRESULT APIENTRY MainWndProc(
                             // LiveDraw: save the live screen with the drawing on top.
                             TeacherModeAutoSaveLiveDraw( hWnd, hdcScreenCompat, hdcScreenCursorCompat,
                                                          cursorPainted ? &prevPt : nullptr,
-                                                         monInfo.rcMonitor, width, height );
+                                                         monInfo.rcMonitor, width, height, teacherModeLastHash );
                         }
                         else
                         {
                             TeacherModeAutoSave( hWnd, hdcScreen, hdcScreenCompat, hdcScreenSaveCompat,
                                                  hdcScreenCursorCompat, cursorPainted ? &prevPt : nullptr,
                                                  bmp.bmWidth, bmp.bmHeight,
-                                                 zoomLevel, cursorPos, width, height );
+                                                 zoomLevel, cursorPos, width, height, teacherModeLastHash );
                         }
                         g_bSaveInProgress = false;
                     }
@@ -10448,7 +10543,7 @@ LRESULT APIENTRY MainWndProc(
                         g_bSaveInProgress = true;
                         TeacherModeAutoSaveLiveDraw( hWnd, hdcScreenCompat, hdcScreenCursorCompat,
                                                      ( g_Drawing && !g_Tracing ) ? &prevPt : nullptr,
-                                                     monInfo.rcMonitor, width, height );
+                                                     monInfo.rcMonitor, width, height, teacherModeLastHash );
                         g_bSaveInProgress = false;
                     }
 
