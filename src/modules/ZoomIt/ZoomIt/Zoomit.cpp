@@ -7216,6 +7216,8 @@ std::wstring GetTeacherModeFolder()
     return L"";
 }
 
+bool TeacherModeWriteImage( HWND hWnd, HBITMAP hBitmap );
+
 //----------------------------------------------------------------------------
 //
 // TeacherModeAutoSave
@@ -7313,6 +7315,19 @@ bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdc
     SelectObject( hdcZoomed.get(), oldZoomed );
     SelectObject( hdcAnnotated.get(), oldAnnotated );
 
+    return TeacherModeWriteImage( hWnd, hbmZoomed.get() );
+}
+
+//----------------------------------------------------------------------------
+//
+// TeacherModeWriteImage
+//
+// Writes hBitmap as a PNG to the Teacher mode folder with a unique,
+// timestamped name. Shows a warning when that is not possible.
+//
+//----------------------------------------------------------------------------
+bool TeacherModeWriteImage( HWND hWnd, HBITMAP hBitmap )
+{
     // Make sure the folder exists.
     const std::wstring folder = GetTeacherModeFolder();
     std::error_code ec;
@@ -7335,7 +7350,7 @@ bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdc
             ( baseName.stem().wstring() + L" (" + std::to_wstring( i ) + L")" + baseName.extension().wstring() );
     }
 
-    SaveImage( target.c_str(), hbmZoomed.get(), ImageFormat::Png );
+    SaveImage( target.c_str(), hBitmap, ImageFormat::Png );
     if( !std::filesystem::exists( target, ec ) )
     {
         std::wstring message = L"Teacher mode could not save the annotation to\n\n" + target.wstring();
@@ -7345,6 +7360,112 @@ bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdc
 
     OutputDebug( L"[TeacherMode] Saved %s\n", target.c_str() );
     return true;
+}
+
+//----------------------------------------------------------------------------
+//
+// TeacherModeAutoSaveLiveDraw
+//
+// LiveDraw (Ctrl+Shift+<LiveZoom key>) draws on a transparent, color-keyed
+// window on top of the live screen, so the annotation is only complete when
+// combined with what is underneath. This saves exactly what is visible on the
+// monitor: the live screen (or LiveZoom view) plus the drawing on top.
+//
+// Must be called while the window is still layered and visible. When the pen
+// cursor is painted into the canvas (cursorPt != nullptr), it is erased first
+// so it does not end up in the picture. Nothing is saved when nothing was
+// drawn (the canvas is still fully transparent/black).
+//
+//----------------------------------------------------------------------------
+bool TeacherModeAutoSaveLiveDraw( HWND hWnd, HDC hdcScreenCompat, HDC hdcScreenCursorCompat,
+                                  const POINT* cursorPt, const RECT& monitorRect, int width, int height )
+{
+    if( width <= 0 || height <= 0 )
+    {
+        return false;
+    }
+
+    if( cursorPt != nullptr )
+    {
+        RestoreCursorArea( hdcScreenCompat, hdcScreenCursorCompat, *cursorPt );
+    }
+
+    // Is anything drawn? Black is the transparent color key of the canvas.
+    {
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof( bmi.bmiHeader );
+        bmi.bmiHeader.biWidth = width;
+        bmi.bmiHeader.biHeight = -height;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        void* canvasBits = nullptr;
+        wil::unique_hbitmap hbmCanvas( CreateDIBSection( hdcScreenCompat, &bmi, DIB_RGB_COLORS, &canvasBits, nullptr, 0 ) );
+        wil::unique_hdc hdcCanvas( CreateCompatibleDC( hdcScreenCompat ) );
+        if( !hbmCanvas || !hdcCanvas )
+        {
+            return false;
+        }
+        HGDIOBJ oldCanvas = SelectObject( hdcCanvas.get(), hbmCanvas.get() );
+        BitBlt( hdcCanvas.get(), 0, 0, width, height, hdcScreenCompat, 0, 0, SRCCOPY );
+        SelectObject( hdcCanvas.get(), oldCanvas );
+        GdiFlush();
+
+        const DWORD* pixels = static_cast<const DWORD*>( canvasBits );
+        const size_t pixelCount = static_cast<size_t>( width ) * static_cast<size_t>( height );
+        bool drawn = false;
+        for( size_t i = 0; i < pixelCount; i++ )
+        {
+            if( ( pixels[i] & 0x00FFFFFF ) != 0 )
+            {
+                drawn = true;
+                break;
+            }
+        }
+        if( !drawn )
+        {
+            OutputDebug( L"[TeacherMode] LiveDraw canvas empty, nothing saved\n" );
+            return false;
+        }
+    }
+
+    // Make sure the screen shows the canvas without the pen cursor before we
+    // grab it, then wait for the desktop compositor to present that frame.
+    InvalidateRect( hWnd, NULL, FALSE );
+    UpdateWindow( hWnd );
+    using DwmFlushFn = HRESULT( WINAPI* )();
+    static DwmFlushFn pDwmFlush = []() -> DwmFlushFn {
+        HMODULE dwm = GetModuleHandleW( L"dwmapi.dll" );
+        return dwm ? reinterpret_cast<DwmFlushFn>( GetProcAddress( dwm, "DwmFlush" ) ) : nullptr;
+    }();
+    if( pDwmFlush == nullptr || FAILED( pDwmFlush() ) )
+    {
+        Sleep( 50 );
+    }
+
+    // Grab the monitor as it is shown, including layered windows (our drawing
+    // and the LiveZoom magnifier).
+    const int monitorWidth = monitorRect.right - monitorRect.left;
+    const int monitorHeight = monitorRect.bottom - monitorRect.top;
+    HDC hdcDesktop = GetDC( NULL );
+    if( hdcDesktop == NULL )
+    {
+        return false;
+    }
+    wil::unique_hdc hdcCapture( CreateCompatibleDC( hdcDesktop ) );
+    wil::unique_hbitmap hbmCapture( CreateCompatibleBitmap( hdcDesktop, monitorWidth, monitorHeight ) );
+    bool result = false;
+    if( hdcCapture && hbmCapture )
+    {
+        HGDIOBJ oldCapture = SelectObject( hdcCapture.get(), hbmCapture.get() );
+        BitBlt( hdcCapture.get(), 0, 0, monitorWidth, monitorHeight,
+                hdcDesktop, monitorRect.left, monitorRect.top, SRCCOPY | CAPTUREBLT );
+        SelectObject( hdcCapture.get(), oldCapture );
+        result = true;
+    }
+    ReleaseDC( NULL, hdcDesktop );
+
+    return result && TeacherModeWriteImage( hWnd, hbmCapture.get() );
 }
 
 //----------------------------------------------------------------------------
@@ -7944,6 +8065,9 @@ LRESULT APIENTRY MainWndProc(
     static P_DRAW_UNDO drawUndoList = NULL;
     static P_TYPED_KEY	typedKeyList = NULL;
     static BOOLEAN	g_HaveDrawn = FALSE;
+    // Teacher mode: TRUE once the current zoom/draw session has been handled
+    // (saved or found empty), so it is saved at most once.
+    static BOOLEAN	teacherModeHandled = FALSE;
     static DWORD	g_DrawingShape = 0;
     static DWORD    prevPenWidth = g_PenWidth;
     static POINT	g_RectangleAnchor;
@@ -9331,6 +9455,7 @@ LRESULT APIENTRY MainWndProc(
                 if( !g_Zoomed ) {
 
                     g_Zoomed = TRUE;
+                    teacherModeHandled = FALSE;
                     g_DrawingShape = FALSE;
                     OutputDebug( L"Zoom on\n");
 
@@ -9546,17 +9671,25 @@ LRESULT APIENTRY MainWndProc(
                     OutputDebug( L"Zoom off: don't animate=%d\n", lParam );
 
                     // Teacher mode: save the annotated screen before leaving zoom/draw.
-                    // LiveDraw (layered, transparent window) is not saved, just like
-                    // it does not support Ctrl+S.
-                    if( g_TeacherMode && !g_bSaveInProgress &&
-                        !( GetWindowLong( hWnd, GWL_EXSTYLE ) & WS_EX_LAYERED ) )
+                    if( g_TeacherMode && !teacherModeHandled && !g_bSaveInProgress )
                     {
+                        teacherModeHandled = TRUE;
                         const bool cursorPainted = g_Drawing && !g_Tracing;
                         g_bSaveInProgress = true;
-                        TeacherModeAutoSave( hWnd, hdcScreen, hdcScreenCompat, hdcScreenSaveCompat,
-                                             hdcScreenCursorCompat, cursorPainted ? &prevPt : nullptr,
-                                             bmp.bmWidth, bmp.bmHeight,
-                                             zoomLevel, cursorPos, width, height );
+                        if( GetWindowLong( hWnd, GWL_EXSTYLE ) & WS_EX_LAYERED )
+                        {
+                            // LiveDraw: save the live screen with the drawing on top.
+                            TeacherModeAutoSaveLiveDraw( hWnd, hdcScreenCompat, hdcScreenCursorCompat,
+                                                         cursorPainted ? &prevPt : nullptr,
+                                                         monInfo.rcMonitor, width, height );
+                        }
+                        else
+                        {
+                            TeacherModeAutoSave( hWnd, hdcScreen, hdcScreenCompat, hdcScreenSaveCompat,
+                                                 hdcScreenCursorCompat, cursorPainted ? &prevPt : nullptr,
+                                                 bmp.bmWidth, bmp.bmHeight,
+                                                 zoomLevel, cursorPos, width, height );
+                        }
                         g_bSaveInProgress = false;
                     }
 
@@ -10268,6 +10401,19 @@ LRESULT APIENTRY MainWndProc(
 
                 // In case we were in liveDraw
                 if( GetWindowLong(hWnd, GWL_EXSTYLE) & WS_EX_LAYERED) {
+
+                    // Teacher mode: the drawing is only visible on top of the live
+                    // screen while the window is still layered, so save it now,
+                    // before LiveDraw is turned off below.
+                    if( g_TeacherMode && g_Zoomed && !teacherModeHandled && !g_bSaveInProgress )
+                    {
+                        teacherModeHandled = TRUE;
+                        g_bSaveInProgress = true;
+                        TeacherModeAutoSaveLiveDraw( hWnd, hdcScreenCompat, hdcScreenCursorCompat,
+                                                     ( g_Drawing && !g_Tracing ) ? &prevPt : nullptr,
+                                                     monInfo.rcMonitor, width, height );
+                        g_bSaveInProgress = false;
+                    }
 
                     KillTimer(hWnd, 3);
                     LONG_PTR exStyle = GetWindowLongPtr(hWnd, GWL_EXSTYLE);
