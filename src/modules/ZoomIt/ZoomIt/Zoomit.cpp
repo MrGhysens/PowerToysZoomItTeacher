@@ -248,6 +248,9 @@ std::wstring	g_RecordingSaveLocation;
 // The last user-chosen recording filename. Used to construct unique recording filenames.
 std::wstring	g_RecordingSaveBaseFilename;
 std::wstring	g_ScreenshotSaveLocation;
+
+// Teacher mode helpers (defined further below).
+std::wstring GetTeacherModeFolder();
 winrt::IDirect3DDevice	g_RecordDevice{ nullptr };
 std::shared_ptr<VideoRecordingSession> g_RecordingSession = nullptr;
 std::shared_ptr<GifRecordingSession> g_GifRecordingSession = nullptr;
@@ -3448,6 +3451,39 @@ INT_PTR CALLBACK OptionsTabProc( HWND hDlg, UINT message,
             pEvents->Release();
             break;
         }
+        case IDC_TEACHER_MODE_BROWSE:
+        {
+            // Pick the folder Teacher mode saves annotations to.
+            auto folderDialog = wil::CoCreateInstance<IFileOpenDialog>( CLSID_FileOpenDialog );
+
+            FILEOPENDIALOGOPTIONS options;
+            if( SUCCEEDED( folderDialog->GetOptions( &options ) ) )
+                folderDialog->SetOptions( options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST );
+            folderDialog->SetTitle( L"ZoomIt: Select Teacher Mode Folder..." );
+
+            // Start in the currently configured folder, or the default one.
+            const std::wstring currentFolder = GetTeacherModeFolder();
+            wil::com_ptr<IShellItem> folderItem;
+            if( !currentFolder.empty() &&
+                SUCCEEDED( SHCreateItemFromParsingName( currentFolder.c_str(), nullptr, IID_PPV_ARGS( &folderItem ) ) ) )
+            {
+                folderDialog->SetFolder( folderItem.get() );
+            }
+
+            if( SUCCEEDED( folderDialog->Show( hDlg ) ) )
+            {
+                wil::com_ptr<IShellItem> resultItem;
+                if( SUCCEEDED( folderDialog->GetResult( &resultItem ) ) )
+                {
+                    wil::unique_cotaskmem_string pathStr;
+                    if( SUCCEEDED( resultItem->GetDisplayName( SIGDN_FILESYSPATH, &pathStr ) ) )
+                    {
+                        SetDlgItemText( hDlg, IDC_TEACHER_MODE_FOLDER, pathStr.get() );
+                    }
+                }
+            }
+            break;
+        }
         case IDC_DEMOTYPE_CLEAR:
             SetDlgItemText( hDlg, IDC_DEMOTYPE_FILE, L"" );
             SetFocus( GetDlgItem( hDlg, IDC_DEMOTYPE_BROWSE ) );
@@ -5203,6 +5239,10 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
             EnableWindow( GetDlgItem( g_OptionsTabs[LIVE_PAGE].hPage, IDC_ZOOM_SPIN), FALSE );
         }
         if( g_DrawToggleKey )	SendMessage( GetDlgItem( g_OptionsTabs[DRAW_PAGE].hPage, IDC_DRAW_HOTKEY), HKM_SETHOTKEY, g_DrawToggleKey, 0 );
+        CheckDlgButton( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE,
+            g_TeacherMode ? BST_CHECKED : BST_UNCHECKED );
+        SendMessage( GetDlgItem( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_FOLDER ), EM_LIMITTEXT, MAX_PATH - 1, 0 );
+        SetDlgItemText( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_FOLDER, GetTeacherModeFolder().c_str() );
         if( g_BreakToggleKey )	SendMessage( GetDlgItem( g_OptionsTabs[BREAK_PAGE].hPage, IDC_BREAK_HOTKEY), HKM_SETHOTKEY, g_BreakToggleKey, 0 );
         if( g_DemoTypeToggleKey ) SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_HOTKEY ), HKM_SETHOTKEY, g_DemoTypeToggleKey, 0 );
         if( g_RecordToggleKey )	SendMessage( GetDlgItem( g_OptionsTabs[RECORD_PAGE].hPage, IDC_RECORD_HOTKEY), HKM_SETHOTKEY, g_RecordToggleKey, 0 );
@@ -5698,6 +5738,11 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
 
             g_SnipDictateEnabled =
                 IsDlgButtonChecked( g_OptionsTabs[SNIP_PAGE].hPage, IDC_SNIP_DICTATE_ENABLED ) == BST_CHECKED;
+
+            g_TeacherMode =
+                IsDlgButtonChecked( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE ) == BST_CHECKED;
+            GetDlgItemText( g_OptionsTabs[DRAW_PAGE].hPage, IDC_TEACHER_MODE_FOLDER,
+                g_TeacherModeFolder, _countof( g_TeacherModeFolder ) );
 
             g_SliderZoomLevel = static_cast<int>(SendMessage( GetDlgItem(g_OptionsTabs[ZOOM_PAGE].hPage, IDC_ZOOM_SLIDER), TBM_GETPOS, 0, 0 ));
             g_DemoTypeSpeedSlider = static_cast<int>(SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_SPEED_SLIDER ), TBM_GETPOS, 0, 0 ));
@@ -7139,6 +7184,167 @@ auto GetUniqueScreenshotFilename()
         lt.wHour, lt.wMinute, lt.wSecond);
 
     return std::wstring(buffer);
+}
+
+//----------------------------------------------------------------------------
+//
+// GetTeacherModeFolder
+//
+// Returns the folder Teacher mode saves annotations to: the configured
+// folder, or <Pictures>\ZoomIt when none is configured. Environment
+// variables such as %USERPROFILE% are expanded.
+//
+//----------------------------------------------------------------------------
+std::wstring GetTeacherModeFolder()
+{
+    if( g_TeacherModeFolder[0] != L'\0' )
+    {
+        wchar_t expanded[MAX_PATH] = {};
+        DWORD len = ExpandEnvironmentStrings( g_TeacherModeFolder, expanded, _countof( expanded ) );
+        if( len > 0 && len <= _countof( expanded ) )
+        {
+            return expanded;
+        }
+        return g_TeacherModeFolder;
+    }
+
+    wil::unique_cotaskmem_string picturesPath;
+    if( SUCCEEDED( SHGetKnownFolderPath( FOLDERID_Pictures, KF_FLAG_DEFAULT, nullptr, picturesPath.put() ) ) )
+    {
+        return ( std::filesystem::path( picturesPath.get() ) / APPNAME ).wstring();
+    }
+    return L"";
+}
+
+//----------------------------------------------------------------------------
+//
+// TeacherModeAutoSave
+//
+// Called when a static zoom / drawing session ends while Teacher mode is on.
+// Saves what was on screen exactly like Ctrl+S does with its default
+// "Zoomed PNG" choice, but without showing the Save dialog: the file goes to
+// the Teacher mode folder with a unique, timestamped name. Nothing is saved
+// when the screen was not annotated (no drawing, typing or sketch pad).
+//
+// cursorPt is the position of the drawing cursor that is currently painted
+// into hdcScreenCompat, or nullptr when no cursor is painted. The cursor is
+// removed from the saved copy only; hdcScreenCompat is left untouched.
+//
+//----------------------------------------------------------------------------
+bool TeacherModeAutoSave( HWND hWnd, HDC hdcScreen, HDC hdcScreenCompat, HDC hdcScreenSaveCompat,
+                          HDC hdcScreenCursorCompat, const POINT* cursorPt,
+                          int bitmapWidth, int bitmapHeight,
+                          float zoomLevel, POINT cursorPos, int width, int height )
+{
+    if( bitmapWidth <= 0 || bitmapHeight <= 0 || width <= 0 || height <= 0 || zoomLevel <= 0 )
+    {
+        return false;
+    }
+
+    // Copy the annotated screen and the original screen into 32bpp DIB sections
+    // so the pixels can be compared directly.
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof( bmi.bmiHeader );
+    bmi.bmiHeader.biWidth = bitmapWidth;
+    bmi.bmiHeader.biHeight = -bitmapHeight; // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* annotatedBits = nullptr;
+    void* originalBits = nullptr;
+    wil::unique_hbitmap hbmAnnotated( CreateDIBSection( hdcScreen, &bmi, DIB_RGB_COLORS, &annotatedBits, nullptr, 0 ) );
+    wil::unique_hbitmap hbmOriginal( CreateDIBSection( hdcScreen, &bmi, DIB_RGB_COLORS, &originalBits, nullptr, 0 ) );
+    wil::unique_hdc hdcAnnotated( CreateCompatibleDC( hdcScreen ) );
+    wil::unique_hdc hdcOriginal( CreateCompatibleDC( hdcScreen ) );
+    if( !hbmAnnotated || !hbmOriginal || !hdcAnnotated || !hdcOriginal )
+    {
+        OutputDebug( L"[TeacherMode] Out of memory\n" );
+        return false;
+    }
+    HGDIOBJ oldAnnotated = SelectObject( hdcAnnotated.get(), hbmAnnotated.get() );
+    HGDIOBJ oldOriginal = SelectObject( hdcOriginal.get(), hbmOriginal.get() );
+
+    BitBlt( hdcAnnotated.get(), 0, 0, bitmapWidth, bitmapHeight, hdcScreenCompat, 0, 0, SRCCOPY );
+    BitBlt( hdcOriginal.get(), 0, 0, bitmapWidth, bitmapHeight, hdcScreenSaveCompat, 0, 0, SRCCOPY );
+    if( cursorPt != nullptr )
+    {
+        // Erase the pen cursor from our copy, the same way ZoomIt erases it on screen.
+        RestoreCursorArea( hdcAnnotated.get(), hdcScreenCursorCompat, *cursorPt );
+    }
+    GdiFlush();
+
+    const size_t byteCount = static_cast<size_t>( bitmapWidth ) * static_cast<size_t>( bitmapHeight ) * 4;
+    const bool annotated = memcmp( annotatedBits, originalBits, byteCount ) != 0;
+
+    SelectObject( hdcOriginal.get(), oldOriginal );
+    hbmOriginal.reset();
+    if( !annotated )
+    {
+        OutputDebug( L"[TeacherMode] Screen not annotated, nothing saved\n" );
+        SelectObject( hdcAnnotated.get(), oldAnnotated );
+        return false;
+    }
+
+    // Same viewport math as IDC_SAVE (full viewport, no crop).
+    int viewportX, viewportY;
+    GetZoomedTopLeftCoordinates( zoomLevel, &cursorPos, &viewportX, width, &viewportY, height );
+    const int saveWidth = static_cast<int>( width / zoomLevel );
+    const int saveHeight = static_cast<int>( height / zoomLevel );
+
+    // Recreate the zoomed-in view at screen resolution ("Zoomed PNG").
+#if SCALE_HALFTONE
+    const int bltMode = HALFTONE;
+#else
+    const int bltMode = g_SmoothImage ? HALFTONE : COLORONCOLOR;
+#endif
+    wil::unique_hdc hdcZoomed( CreateCompatibleDC( hdcScreen ) );
+    wil::unique_hbitmap hbmZoomed( CreateCompatibleBitmap( hdcScreen, width, height ) );
+    if( !hdcZoomed || !hbmZoomed )
+    {
+        SelectObject( hdcAnnotated.get(), oldAnnotated );
+        return false;
+    }
+    HGDIOBJ oldZoomed = SelectObject( hdcZoomed.get(), hbmZoomed.get() );
+    SetStretchBltMode( hdcZoomed.get(), bltMode );
+    StretchBlt( hdcZoomed.get(), 0, 0, width, height,
+                hdcAnnotated.get(), viewportX, viewportY, saveWidth, saveHeight,
+                SRCCOPY );
+    SelectObject( hdcZoomed.get(), oldZoomed );
+    SelectObject( hdcAnnotated.get(), oldAnnotated );
+
+    // Make sure the folder exists.
+    const std::wstring folder = GetTeacherModeFolder();
+    std::error_code ec;
+    if( folder.empty() ||
+        ( !std::filesystem::create_directories( folder, ec ) && !std::filesystem::is_directory( folder, ec ) ) )
+    {
+        std::wstring message = L"Teacher mode could not save the annotation because the folder\n\n" +
+            folder + L"\n\ncould not be created. Choose another folder in the ZoomIt options.";
+        MessageBox( hWnd, message.c_str(), APPNAME, MB_ICONWARNING | MB_TOPMOST );
+        return false;
+    }
+
+    // Unique file name: "ZoomIt YYYY-MM-DD HHMMSS.png", with " (2)", " (3)", ...
+    // appended when a file with that name already exists.
+    const std::filesystem::path baseName( GetUniqueScreenshotFilename() );
+    std::filesystem::path target = std::filesystem::path( folder ) / baseName;
+    for( int i = 2; std::filesystem::exists( target, ec ) && i < 1000; i++ )
+    {
+        target = std::filesystem::path( folder ) /
+            ( baseName.stem().wstring() + L" (" + std::to_wstring( i ) + L")" + baseName.extension().wstring() );
+    }
+
+    SaveImage( target.c_str(), hbmZoomed.get(), ImageFormat::Png );
+    if( !std::filesystem::exists( target, ec ) )
+    {
+        std::wstring message = L"Teacher mode could not save the annotation to\n\n" + target.wstring();
+        MessageBox( hWnd, message.c_str(), APPNAME, MB_ICONWARNING | MB_TOPMOST );
+        return false;
+    }
+
+    OutputDebug( L"[TeacherMode] Saved %s\n", target.c_str() );
+    return true;
 }
 
 //----------------------------------------------------------------------------
@@ -9338,6 +9544,22 @@ LRESULT APIENTRY MainWndProc(
                 } else {
 
                     OutputDebug( L"Zoom off: don't animate=%d\n", lParam );
+
+                    // Teacher mode: save the annotated screen before leaving zoom/draw.
+                    // LiveDraw (layered, transparent window) is not saved, just like
+                    // it does not support Ctrl+S.
+                    if( g_TeacherMode && !g_bSaveInProgress &&
+                        !( GetWindowLong( hWnd, GWL_EXSTYLE ) & WS_EX_LAYERED ) )
+                    {
+                        const bool cursorPainted = g_Drawing && !g_Tracing;
+                        g_bSaveInProgress = true;
+                        TeacherModeAutoSave( hWnd, hdcScreen, hdcScreenCompat, hdcScreenSaveCompat,
+                                             hdcScreenCursorCompat, cursorPainted ? &prevPt : nullptr,
+                                             bmp.bmWidth, bmp.bmHeight,
+                                             zoomLevel, cursorPos, width, height );
+                        g_bSaveInProgress = false;
+                    }
+
                     // turn off liveDraw
                     SetLayeredWindowAttributes(hWnd, 0, 255, LWA_ALPHA);
 

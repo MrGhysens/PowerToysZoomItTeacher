@@ -76,6 +76,11 @@ BOOLEAN g_RecordAspectRatio = FALSE; // Lock region selection to 16:9
 TCHAR	g_RecordingSaveLocationBuffer[MAX_PATH] = {0};
 TCHAR	g_ScreenshotSaveLocationBuffer[MAX_PATH] = {0};
 BOOLEAN g_SnipCopyToClipboard = FALSE; // When TRUE, saving a snip also copies it to the clipboard.
+// Teacher mode: when TRUE, every annotation (draw/whiteboard) session is saved
+// automatically to g_TeacherModeFolder when it ends. An empty folder means the
+// default: <Pictures>\ZoomIt.
+BOOLEAN g_TeacherMode = FALSE;
+TCHAR   g_TeacherModeFolder[MAX_PATH] = {0};
 // Snip dictation is disabled until explicitly enabled because it opens the microphone.
 BOOLEAN g_SnipDictateEnabled = FALSE;
 BOOLEAN g_SnipDictateOnSnip = FALSE;
@@ -151,6 +156,8 @@ REG_SETTING RegSettings[] = {
     { L"RecordingSaveLocation", SETTING_TYPE_STRING, sizeof(g_RecordingSaveLocationBuffer), g_RecordingSaveLocationBuffer, static_cast<DOUBLE>(0) },
     { L"ScreenshotSaveLocation", SETTING_TYPE_STRING, sizeof(g_ScreenshotSaveLocationBuffer), g_ScreenshotSaveLocationBuffer, static_cast<DOUBLE>(0) },
     { L"SnipCopyToClipboard", SETTING_TYPE_BOOLEAN, 0, &g_SnipCopyToClipboard, static_cast<DOUBLE>(g_SnipCopyToClipboard) },
+    { L"TeacherMode", SETTING_TYPE_BOOLEAN, 0, &g_TeacherMode, static_cast<DOUBLE>(g_TeacherMode) },
+    { L"TeacherModeFolder", SETTING_TYPE_STRING, sizeof(g_TeacherModeFolder), g_TeacherModeFolder, static_cast<DOUBLE>(0) },
     { L"SnipDictateEnabled", SETTING_TYPE_BOOLEAN, 0, &g_SnipDictateEnabled, static_cast<DOUBLE>(g_SnipDictateEnabled) },
     { L"SnipDictateOnSnip", SETTING_TYPE_BOOLEAN, 0, &g_SnipDictateOnSnip, static_cast<DOUBLE>(g_SnipDictateOnSnip) },
     { L"SnipDictateGrace", SETTING_TYPE_DWORD, 0, &g_SnipDictateGrace, static_cast<DOUBLE>(g_SnipDictateGrace) },

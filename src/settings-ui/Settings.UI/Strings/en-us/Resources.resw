@@ -5603,6 +5603,24 @@ The break timer font matches the text font.</value>
   <data name="ZoomIt_SnipSave_Shortcut.Header" xml:space="preserve">
     <value>Save snip to file</value>
   </data>
+  <data name="ZoomIt_TeacherMode.Header" xml:space="preserve">
+    <value>Teacher mode</value>
+  </data>
+  <data name="ZoomIt_TeacherMode.Description" xml:space="preserve">
+    <value>Automatically save every annotation (drawing, typing or sketch pad) as a PNG when you exit draw or zoom mode</value>
+  </data>
+  <data name="ZoomIt_TeacherModeFolder.Header" xml:space="preserve">
+    <value>Save folder</value>
+  </data>
+  <data name="ZoomIt_TeacherModeFolder_EmptyDescription" xml:space="preserve">
+    <value>Default: Pictures\ZoomIt</value>
+  </data>
+  <data name="ZoomIt_TeacherModeFolder_BrowseButton.Content" xml:space="preserve">
+    <value>Browse</value>
+  </data>
+  <data name="ZoomIt_TeacherModeFolder_ClearButton.Content" xml:space="preserve">
+    <value>Use default</value>
+  </data>
   <data name="ZoomIt_SnipCopyToClipboard.Header" xml:space="preserve">
     <value>Copy to clipboard when saving</value>
   </data>

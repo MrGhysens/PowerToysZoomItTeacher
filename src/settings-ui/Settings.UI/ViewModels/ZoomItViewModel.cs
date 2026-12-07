@@ -55,6 +55,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public ButtonClickCommand SelectTypeFontCommand { get; set; }
 
+        public ButtonClickCommand SelectTeacherModeFolderCommand => new ButtonClickCommand(SelectTeacherModeFolderAction);
+
+        public ButtonClickCommand ClearTeacherModeFolderCommand => new ButtonClickCommand(() => TeacherModeFolder = string.Empty);
+
         // These values should track what's in DemoType.h
         public int DemoTypeMaxTypingSpeed { get; } = 10;
 
@@ -822,6 +826,45 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool TeacherMode
+        {
+            get => _zoomItSettings.Properties.TeacherMode?.Value ?? false;
+            set
+            {
+                _zoomItSettings.Properties.TeacherMode ??= new BoolProperty(false);
+                if (_zoomItSettings.Properties.TeacherMode.Value != value)
+                {
+                    _zoomItSettings.Properties.TeacherMode.Value = value;
+                    OnPropertyChanged(nameof(TeacherMode));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public string TeacherModeFolder
+        {
+            get => _zoomItSettings.Properties.TeacherModeFolder?.Value ?? string.Empty;
+            set
+            {
+                _zoomItSettings.Properties.TeacherModeFolder ??= new StringProperty(string.Empty);
+                value ??= string.Empty;
+                if (_zoomItSettings.Properties.TeacherModeFolder.Value != value)
+                {
+                    _zoomItSettings.Properties.TeacherModeFolder.Value = value;
+                    OnPropertyChanged(nameof(TeacherModeFolder));
+                    OnPropertyChanged(nameof(HasTeacherModeFolder));
+                    OnPropertyChanged(nameof(TeacherModeFolderDescription));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public bool HasTeacherModeFolder => !string.IsNullOrEmpty(TeacherModeFolder);
+
+        public string TeacherModeFolderDescription => HasTeacherModeFolder
+            ? TeacherModeFolder
+            : ResourceLoaderInstance.ResourceLoader.GetString("ZoomIt_TeacherModeFolder_EmptyDescription");
+
         public global::Windows.UI.Text.FontStyle DemoSampleFontStyle
         {
             get => _typeFont.lfItalic != 0 ? global::Windows.UI.Text.FontStyle.Italic : global::Windows.UI.Text.FontStyle.Normal;
@@ -1383,6 +1426,23 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         {
             _saveSettings(JsonSerializer.Serialize(_zoomItSettings));
             SendCustomAction("refresh_settings");
+        }
+
+        private void SelectTeacherModeFolderAction()
+        {
+            try
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.GetSettingsWindow());
+                string pickedFolder = ShellGetFolder.GetFolderDialogWithFlags(hwnd, ShellGetFolder.FolderDialogFlags._BIF_NEWDIALOGSTYLE);
+                if (!string.IsNullOrEmpty(pickedFolder))
+                {
+                    TeacherModeFolder = pickedFolder;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Error picking Teacher mode folder.", ex);
+            }
         }
 
         private void SelectDemoTypeFileAction()
